@@ -1,0 +1,348 @@
+<!DOCTYPE html> <!-- 宣告 HTML5 文件類型 -->
+<html lang="zh-TW"> <!-- 設定網頁語言為繁體中文 -->
+<head> <!-- 網頁標頭開始 -->
+  <meta charset="UTF-8"> <!-- 設定字元編碼為 UTF-8 -->
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"> <!-- 設定響應式視口 -->
+  <title>高雄布丁狗主題 3D 樂園 - 台灣美食集章挑戰 (多人連線版)</title> <!-- 設定網頁標題 -->
+  <style> /* 內嵌 CSS 樣式開始 */
+    body { margin: 0; padding: 0; overflow: hidden; background-color: #ff9e7d; font-family: "Microsoft JhengHei", "PingFang TC", sans-serif; } /* 移除邊距、隱藏捲軸並設定夕陽背景底色與字型 */
+    canvas { display: block; } /* 讓畫布以區塊元素顯示避免底部留白 */
+
+    /* 主角與其他玩家頭頂名牌樣式 */
+    #nameTag, .remote-name-tag { /* 定義頭頂名牌樣式 */
+      position: fixed; /* 固定在螢幕畫面上隨 3D 座標定位 */
+      top: 0; /* 初始頂部座標 */
+      left: 0; /* 初始左側座標 */
+      transform: translate(-50%, -100%); /* 讓名牌水平置中並位於角色頭頂上方 */
+      padding: 4px 12px; /* 設定內距讓文字更醒目 */
+      border-radius: 999px; /* 設定圓角膠囊造型 */
+      background: rgba(92, 51, 23, 0.92); /* 焦糖深咖啡色半透明底色 */
+      color: #ffe066; /* 布丁奶油黃字體 */
+      border: 2px solid #ffd000; /* 亮黃色外框 */
+      font-size: 14px; /* 設定字體大小 */
+      font-weight: bold; /* 字體加粗 */
+      white-space: nowrap; /* 防止名牌換行 */
+      pointer-events: none; /* 避免名牌擋住滑鼠操作 */
+      box-shadow: 0 3px 8px rgba(0, 0, 0, 0.25); /* 加上柔和投影 */
+      z-index: 10; /* 確保名牌顯示在 3D 畫布上方 */
+    } /* 結束名牌樣式 */
+
+    .remote-name-tag { /* 其他線上玩家名牌區分樣式 */
+      background: rgba(43, 45, 66, 0.88);
+      color: #ffffff;
+      border-color: #4cc9f0;
+      font-size: 12px;
+      padding: 3px 10px;
+      z-index: 9;
+    }
+
+    /* 左上角集章打勾進度面板 */
+    #progressPanel { /* 定義左上角集章進度框 */
+      position: fixed; /* 固定於視窗左上角 */
+      top: 16px; /* 距離頂部 16px */
+      left: 16px; /* 距離左側 16px */
+      background: rgba(255, 248, 224, 0.94); /* 奶油黃半透明背景 */
+      border: 3px solid #ff8c00; /* 橘色外框 */
+      border-radius: 16px; /* 圓角外框 */
+      padding: 12px 16px; /* 內距 */
+      box-shadow: 0 6px 16px rgba(92, 51, 23, 0.25); /* 焦糖色柔和陰影 */
+      z-index: 20; /* 層級高於畫布與名牌 */
+      color: #5c3317; /* 深咖啡色文字 */
+      min-width: 230px; /* 最小寬度 */
+    } /* 結束進度面板樣式 */
+    #progressTitle { /* 進度面板標題 */
+      font-size: 16px; /* 字體大小 */
+      font-weight: bold; /* 粗體 */
+      margin-bottom: 8px; /* 下方留白 */
+      display: flex; /* 彈性排版 */
+      align-items: center; /* 垂直置中 */
+      justify-content: space-between; /* 左右對齊 */
+    } /* 結束標題樣式 */
+    #stampList { /* 6 個集章打勾格子容器 */
+      display: grid; /* 網格排列 */
+      grid-template-columns: repeat(3, 1fr); /* 每排 3 個共 2 排 */
+      gap: 6px; /* 格子間距 */
+    } /* 結束容器樣式 */
+    .stamp-badge { /* 單一集章進度小卡 */
+      background: #fff; /* 白色底 */
+      border: 2px solid #ffb703; /* 金黃色邊框 */
+      border-radius: 10px; /* 圓角 */
+      padding: 5px 6px; /* 內距 */
+      font-size: 13px; /* 字體大小 */
+      font-weight: bold; /* 粗體 */
+      text-align: center; /* 文字置中 */
+      color: #8d6e63; /* 未完成時為柔和棕灰色 */
+      transition: all 0.25s ease; /* 平滑過渡動畫 */
+    } /* 結束小卡樣式 */
+    .stamp-badge.done { /* 已答對完成打勾的集章小卡 */
+      background: #ffedd8; /* 暖橘色底 */
+      border-color: #ff6d00; /* 亮橘色邊框 */
+      color: #d84315; /* 深橘紅色文字 */
+    } /* 結束已完成小卡樣式 */
+    #hintText { /* 操作提示小字 */
+      margin-top: 8px; /* 上方間距 */
+      font-size: 12px; /* 小字體 */
+      color: #7f5539; /* 奶茶色文字 */
+    } /* 結束提示文字樣式 */
+
+    /* 右下角多人連線狀態與即時聊天室 */
+    #mpPanel {
+      position: fixed;
+      bottom: 16px;
+      right: 16px;
+      width: 270px;
+      background: rgba(255, 248, 224, 0.94);
+      border: 3px solid #ff8c00;
+      border-radius: 16px;
+      padding: 10px 12px;
+      box-shadow: 0 6px 16px rgba(92, 51, 23, 0.25);
+      z-index: 20;
+      color: #5c3317;
+      font-size: 13px;
+    }
+    #mpHeader {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-weight: bold;
+      margin-bottom: 6px;
+      padding-bottom: 4px;
+      border-bottom: 1px dashed #ffb703;
+    }
+    #mpStatus {
+      font-size: 12px;
+      color: #2e7d32;
+    }
+    #chatMessages {
+      height: 110px;
+      overflow-y: auto;
+      background: rgba(255, 255, 255, 0.8);
+      border-radius: 10px;
+      padding: 6px 8px;
+      margin-bottom: 8px;
+      font-size: 12px;
+      line-height: 1.4;
+      word-break: break-word;
+    }
+    .chat-line { margin-bottom: 4px; }
+    .chat-sys { color: #d84315; font-weight: bold; }
+    #chatForm {
+      display: flex;
+      gap: 6px;
+    }
+    #chatInput {
+      flex: 1;
+      border: 2px solid #ffca3a;
+      border-radius: 8px;
+      padding: 4px 8px;
+      font-size: 12px;
+      outline: none;
+      color: #5c3317;
+    }
+    #chatSendBtn {
+      background: #ff8c00;
+      color: #fff;
+      border: none;
+      border-radius: 8px;
+      padding: 4px 10px;
+      font-size: 12px;
+      font-weight: bold;
+      cursor: pointer;
+    }
+
+    /* 台灣美食常識選擇題彈窗 */
+    #quizModal { /* 考題遮罩與置中容器 */
+      display: none; /* 預設隱藏，踩到空心橘圈時開啟 */
+      position: fixed; /* 固定覆蓋全螢幕 */
+      inset: 0; /* 四邊貼齊視窗 */
+      background: rgba(43, 24, 10, 0.45); /* 半透明深棕遮罩 */
+      align-items: center; /* 垂直置中 */
+      justify-content: center; /* 水平置中 */
+      z-index: 30; /* 顯示在最上層 */
+    } /* 結束遮罩樣式 */
+    #quizCard { /* 考題卡片本體 */
+      background: #fffdf5; /* 奶油白卡片底色 */
+      border: 4px solid #ff8c00; /* 橘色粗邊框 */
+      border-radius: 22px; /* 大圓角 */
+      width: 90%; /* 響應式寬度 */
+      max-width: 440px; /* 最大寬度 */
+      padding: 22px 24px; /* 內距 */
+      box-shadow: 0 12px 30px rgba(0, 0, 0, 0.35); /* 立體陰影 */
+      color: #4a2c11; /* 深咖啡色字體 */
+      position: relative; /* 相對定位供打叉符號定位 */
+    } /* 結束卡片樣式 */
+    #quizStationTag { /* 站點標籤 */
+      display: inline-block; /* 行內區塊 */
+      background: #ff8c00; /* 橘色底 */
+      color: #fff; /* 白字 */
+      font-size: 13px; /* 字體大小 */
+      font-weight: bold; /* 粗體 */
+      padding: 4px 12px; /* 內距 */
+      border-radius: 999px; /* 膠囊形狀 */
+      margin-bottom: 10px; /* 下方留白 */
+    } /* 結束標籤樣式 */
+    #quizQuestion { /* 題目文字 */
+      font-size: 19px; /* 題目字體大小 */
+      font-weight: bold; /* 加粗 */
+      line-height: 1.45; /* 行高 */
+      margin-bottom: 16px; /* 下方間距 */
+    } /* 結束題目樣式 */
+    .option-btn { /* 四個選項按鈕 */
+      display: block; /* 區塊顯示佔滿整行 */
+      width: 100%; /* 寬度 100% */
+      text-align: left; /* 文字靠左對齊 */
+      background: #fff4cc; /* 淡布丁黃底色 */
+      border: 2px solid #ffca3a; /* 黃色邊框 */
+      border-radius: 12px; /* 圓角 */
+      padding: 11px 14px; /* 內距 */
+      margin-bottom: 10px; /* 選項間距 */
+      font-size: 16px; /* 字體大小 */
+      font-weight: bold; /* 粗體 */
+      color: #5c3317; /* 深棕色文字 */
+      cursor: pointer; /* 滑鼠指標變為手形 */
+      transition: transform 0.12s ease, background 0.15s ease; /* 按鈕互動過渡 */
+    } /* 結束選項按鈕樣式 */
+    .option-btn:hover { /* 滑鼠懸停選項效果 */
+      background: #ffe066; /* 變為亮布丁黃 */
+      transform: translateY(-1px); /* 微微上浮 */
+    } /* 結束懸停效果 */
+    #quizFeedback { /* 答對或答錯回饋區 (顯示打叉符號 ❌ 或打勾) */
+      min-height: 44px; /* 保留高度避免跳動 */
+      margin-top: 8px; /* 上方間距 */
+      display: flex; /* 彈性排版 */
+      align-items: center; /* 垂直置中 */
+      justify-content: space-between; /* 左右分配 */
+      font-size: 17px; /* 字體大小 */
+      font-weight: bold; /* 加粗 */
+    } /* 結束回饋區樣式 */
+    #wrongCross { /* 答錯時顯示的醒目打叉符號 */
+      display: none; /* 預設隱藏 */
+      color: #e63946; /* 鮮紅色 */
+      font-size: 26px; /* 大打叉符號 */
+      font-weight: 900; /* 特粗體 */
+      align-items: center; /* 垂直置中 */
+      gap: 6px; /* 圖示與文字間距 */
+    } /* 結束打叉符號樣式 */
+    #closeQuizBtn { /* 暫時離開題目按鈕 */
+      background: #e0d5c1; /* 淺灰褐色底 */
+      border: none; /* 無邊框 */
+      border-radius: 10px; /* 圓角 */
+      padding: 7px 14px; /* 內距 */
+      font-size: 14px; /* 字體大小 */
+      font-weight: bold; /* 粗體 */
+      color: #5c3317; /* 深棕文字 */
+      cursor: pointer; /* 手形游標 */
+    } /* 結束關閉按鈕樣式 */
+
+    /* 全部答對完成祝賀視窗 */
+    #completeModal { /* 全部答對彈窗遮罩 */
+      display: none; /* 預設隱藏，6 題全對時顯示 */
+      position: fixed; /* 固定覆蓋全螢幕 */
+      inset: 0; /* 四邊貼齊 */
+      background: rgba(43, 24, 10, 0.55); /* 半透明遮罩 */
+      align-items: center; /* 垂直置中 */
+      justify-content: center; /* 水平置中 */
+      z-index: 40; /* 最高層級 */
+    } /* 結束遮罩樣式 */
+    #completeCard { /* 完成祝賀卡片 */
+      background: linear-gradient(180deg, #fff9db 0%, #ffe8a3 100%); /* 金黃奶油漸層背景 */
+      border: 5px solid #ff7b00; /* 亮橘色粗框 */
+      border-radius: 26px; /* 圓角 */
+      padding: 28px 32px; /* 內距 */
+      text-align: center; /* 置中對齊 */
+      max-width: 420px; /* 最大寬度 */
+      box-shadow: 0 14px 35px rgba(0, 0, 0, 0.35); /* 陰影 */
+      color: #5c3317; /* 深棕色文字 */
+    } /* 結束祝賀卡片樣式 */
+    #completeCard h2 { /* 完成大標題 */
+      margin: 0 0 10px 0; /* 邊距 */
+      font-size: 26px; /* 大字體 */
+      color: #d84315; /* 橘紅色 */
+    } /* 結束大標題樣式 */
+    #completeCard p { /* 完成內文 */
+      font-size: 16px; /* 字體大小 */
+      line-height: 1.5; /* 行高 */
+      margin: 0 0 18px 0; /* 下方留白 */
+    } /* 結束內文樣式 */
+    #closeCompleteBtn { /* 繼續逛樂園按鈕 */
+      background: #ff8c00; /* 亮橘色按鈕 */
+      color: #fff; /* 白色文字 */
+      border: none; /* 無邊框 */
+      border-radius: 999px; /* 膠囊按鈕 */
+      padding: 10px 24px; /* 內距 */
+      font-size: 16px; /* 字體大小 */
+      font-weight: bold; /* 粗體 */
+      cursor: pointer; /* 手形游標 */
+    } /* 結束按鈕樣式 */
+  </style> <!-- 內嵌 CSS 樣式結束 -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/p5.js/1.9.0/p5.min.js"></script> <!-- 引入 p5.js 核心函式庫 -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script> <!-- 引入 Three.js 核心函式庫 -->
+  <script src="https://cdn.socket.io/4.7.5/socket.io.min.js"></script> <!-- 引入 Socket.IO 客戶端供 mp.js 使用 -->
+  <script src="https://cfchen58.synology.me:3443/mp.js"></script> <!-- 直接從老師伺服器匯入多人連線模組 mp.js -->
+</head> <!-- 網頁標頭結束 -->
+<body> <!-- 網頁主體開始 -->
+  <!-- 左上角集章打勾進度面板 -->
+  <div id="progressPanel"> <!-- 進度面板容器 -->
+    <div id="progressTitle"> <!-- 標題列 -->
+      <span>🍮 台灣美食集章進度</span> <!-- 標題文字 -->
+      <span id="progressCount">0 / 6</span> <!-- 完成數量計數器 -->
+    </div> <!-- 結束標題列 -->
+    <div id="stampList"> <!-- 6 個平台集章打勾狀態格 -->
+      <div class="stamp-badge" id="badge-0">平台1 ⬜</div> <!-- 平台 1 進度 -->
+      <div class="stamp-badge" id="badge-1">平台2 ⬜</div> <!-- 平台 2 進度 -->
+      <div class="stamp-badge" id="badge-2">平台3 ⬜</div> <!-- 平台 3 進度 -->
+      <div class="stamp-badge" id="badge-3">平台4 ⬜</div> <!-- 平台 4 進度 -->
+      <div class="stamp-badge" id="badge-4">平台5 ⬜</div> <!-- 平台 5 進度 -->
+      <div class="stamp-badge" id="badge-5">平台6 ⬜</div> <!-- 平台 6 進度 -->
+    </div> <!-- 結束狀態格 -->
+    <div id="hintText">方向鍵 ↑↓←→ 移動教科布丁狗踩空心橘圈答題！</div> <!-- 操作說明提示 -->
+  </div> <!-- 結束左上角進度面板 -->
+
+  <!-- 右下角多人連線即時聊天面板 -->
+  <div id="mpPanel">
+    <div id="mpHeader">
+      <span>🌐 樂園多人聊天室</span>
+      <span id="mpStatus">連線中... (1人)</span>
+    </div>
+    <div id="chatMessages"></div>
+    <form id="chatForm" onsubmit="sendChatMessage(event)">
+      <input type="text" id="chatInput" placeholder="輸入訊息與同學聊天..." maxlength="80" autocomplete="off">
+      <button type="submit" id="chatSendBtn">送出</button>
+    </form>
+  </div>
+
+  <!-- 主角頭頂名牌 -->
+  <div id="nameTag">教科布丁狗</div> <!-- 教科布丁狗名牌 -->
+
+  <!-- 遠端其他玩家頭頂名牌容器 -->
+  <div id="remoteTagsContainer"></div>
+
+  <!-- 台灣美食常識四選一考題彈窗 -->
+  <div id="quizModal"> <!-- 考題彈窗外層 -->
+    <div id="quizCard"> <!-- 考題卡片 -->
+      <div id="quizStationTag">第 1 站集章考題</div> <!-- 站點標題 -->
+      <div id="quizQuestion">題目載入中...</div> <!-- 題目內容 -->
+      <div id="quizOptions"></div> <!-- 四個選項按鈕容器 -->
+      <div id="quizFeedback"> <!-- 回饋列 -->
+        <div id="wrongCross">❌ 答錯囉！再試一次</div> <!-- 答錯時顯示的打叉符號與提示 -->
+        <button id="closeQuizBtn" onclick="closeQuizModal()">先離開</button> <!-- 關閉考題按鈕 -->
+      </div> <!-- 結束回饋列 -->
+    </div> <!-- 結束考題卡片 -->
+  </div> <!-- 結束考題彈窗 -->
+
+  <!-- 6 個集章全部答對完成祝賀視窗 -->
+  <div id="completeModal"> <!-- 完成彈窗外層 -->
+    <div id="completeCard"> <!-- 完成卡片 -->
+      <h2>🎉 恭喜全部答對完成！</h2> <!-- 完成標題 -->
+      <p>太厲害了！教科布丁狗已經成功收集滿 6 個實心橘色美食印章，成為正港的「台灣美食常識達人」啦！</p> <!-- 完成訊息內文 -->
+      <button id="closeCompleteBtn" onclick="closeCompleteModal()">繼續在樂園散步</button> <!-- 關閉完成視窗按鈕 -->
+    </div> <!-- 結束完成卡片 -->
+  </div> <!-- 結束完成彈窗 -->
+
+  <script>
+    const SERVER_URL = 'https://cfchen58.synology.me:3443'; // 老師的全班共用多人連線伺服器網址
+  </script>
+  <script src="scene.js"></script> <!-- 先載入場景物件、集章點與角色邏輯 scene.js -->
+  <script src="sketch.js"></script> <!-- 再載入 p5.js 主控與攝影機互動 sketch.js -->
+</body> <!-- 網頁主體結束 -->
+</html> <!-- HTML 文件結束 -->
