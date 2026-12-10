@@ -2,7 +2,7 @@
 // sketch.js - p5.js 主控程式與 Three.js 透視攝影機、柔和陰影、滑鼠互動控制      //
 // ============================================================================ //
 
-/* global THREE, noCanvas, windowWidth, windowHeight, millis, map, mouseButton, LEFT, mouseX, mouseY, constrain, buildScene, initMultiplayer, updateScene, isQuizModalOpen */
+/* global THREE, noCanvas, windowWidth, windowHeight, millis, map, mouseButton, LEFT, mouseX, mouseY, constrain, buildScene, updateScene, isQuizModalOpen, isSetupModalOpen */
 /* eslint-disable no-undef */
 
 let scene;
@@ -59,10 +59,6 @@ function setup() {
     buildScene(scene);
   }
 
-  if (typeof initMultiplayer === 'function') {
-    initMultiplayer(scene);
-  }
-
   updateCameraPosition();
 }
 
@@ -86,7 +82,8 @@ function draw() {
 
 function mouseMoved() {
   if (!camera) return;
-  if (typeof isQuizModalOpen !== 'undefined' && isQuizModalOpen) return;
+  if ((typeof isQuizModalOpen !== 'undefined' && isQuizModalOpen) ||
+      (typeof isSetupModalOpen !== 'undefined' && isSetupModalOpen)) return;
   const h = typeof windowHeight === 'number' && windowHeight > 0 ? windowHeight : window.innerHeight;
   const targetFov = map(mouseY, 0, h, 50, 20, true);
   camera.fov = targetFov;
@@ -119,7 +116,8 @@ function mouseReleased() {
 }
 
 function mouseWheel(event) {
-  if (typeof isQuizModalOpen !== 'undefined' && isQuizModalOpen) return;
+  if ((typeof isQuizModalOpen !== 'undefined' && isQuizModalOpen) ||
+      (typeof isSetupModalOpen !== 'undefined' && isSetupModalOpen)) return;
   viewSize += event.delta * 0.025;
   viewSize = constrain(viewSize, 14, 75);
   updateCameraPosition();

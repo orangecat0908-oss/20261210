@@ -11,6 +11,7 @@ let lightRailGroup;
 let lightRailProgress = 0;
 let performerGroup;
 let heroDog = null;
+let sceneRef = null;
 const audienceList = [];
 const agents = [];
 const obstacles = [];
@@ -18,8 +19,19 @@ const obstacles = [];
 const remotePlayers = {};
 let myPlayerName = '教科布丁狗';
 const myCharType = 'pompom';
+let myOutfit = 'classic';
+let myAccessory = 'beret';
+let isSetupModalOpen = true;
+let hasInitializedMultiplayer = false;
 let lastMoveSyncTime = 0;
 let lastSyncedPos = { x: 0, y: 0.8, z: 9, ry: 0 };
+
+const OUTFIT_PALETTE = {
+  classic: { body: 0xffe066, trim: 0x5c3317, scarf: 0xff8fab },
+  strawberry: { body: 0xffb3c6, trim: 0xd84315, scarf: 0xffe066 },
+  mint: { body: 0x95d5b2, trim: 0x2d6a4f, scarf: 0xffb703 },
+  sky: { body: 0x90e0ef, trim: 0x0077b6, scarf: 0xff758f }
+};
 
 const PLATFORM_CENTERS = [
   { x: -16, z: 9 },
@@ -120,6 +132,112 @@ let isQuizModalOpen = false;
 let lastTriggeredStationId = -1;
 let hasShownAllComplete = false;
 
+function initCharacterSetupUI() {
+  const outfitContainer = document.getElementById('outfitOptions');
+  if (outfitContainer) {
+    outfitContainer.querySelectorAll('.setup-chip').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        outfitContainer.querySelectorAll('.setup-chip').forEach((el) => el.classList.remove('active'));
+        btn.classList.add('active');
+        const val = btn.getAttribute('data-outfit');
+        if (val) myOutfit = val;
+        refreshHeroVisual();
+      });
+    });
+  }
+
+  const accContainer = document.getElementById('accessoryOptions');
+  if (accContainer) {
+    accContainer.querySelectorAll('.setup-chip').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        accContainer.querySelectorAll('.setup-chip').forEach((el) => el.classList.remove('active'));
+        btn.classList.add('active');
+        const val = btn.getAttribute('data-accessory');
+        if (val) myAccessory = val;
+        refreshHeroVisual();
+      });
+    });
+  }
+}
+
+function refreshHeroVisual() {
+  if (!heroDog || !heroDog.mesh) return;
+  const currentPos = heroDog.mesh.position.clone();
+  const currentRotY = heroDog.mesh.rotation.y;
+
+  if (sceneRef) {
+    sceneRef.remove(heroDog.mesh);
+  }
+
+  const heroGroup = new THREE.Group();
+  const dogMesh = createSanrioCharacter(myCharType, myOutfit, myAccessory);
+  const heroScale = 1.42;
+  dogMesh.scale.set(heroScale, heroScale, heroScale);
+  heroGroup.add(dogMesh);
+
+  const ringGeo = new THREE.RingGeometry(0.55, 0.72, 24);
+  ringGeo.rotateX(-Math.PI / 2);
+  const ringMat = new THREE.MeshBasicMaterial({ color: 0xffd000, side: THREE.DoubleSide, transparent: true, opacity: 0.75 });
+  const ring = new THREE.Mesh(ringGeo, ringMat);
+  ring.position.y = 0.04;
+  heroGroup.add(ring);
+
+  heroGroup.position.copy(currentPos);
+  heroGroup.rotation.y = currentRotY;
+  if (sceneRef) {
+    sceneRef.add(heroGroup);
+  }
+
+  heroDog.mesh = heroGroup;
+  heroDog.scale = heroScale;
+
+  const mainTag = document.getElementById('nameTag');
+  if (mainTag) mainTag.textContent = myPlayerName;
+}
+
+function confirmCharacterSetup() {
+  const nameInput = document.getElementById('playerNameInput');
+  if (nameInput && nameInput instanceof HTMLInputElement) {
+    const typed = nameInput.value.trim();
+    if (typed) {
+      myPlayerName = typed;
+    } else {
+      const suffix = Math.floor(100 + Math.random() * 900);
+      myPlayerName = `教科布丁狗#${suffix}`;
+    }
+  }
+
+  refreshHeroVisual();
+
+  const modal = document.getElementById('charSetupModal');
+  if (modal) {
+    modal.style.display = 'none';
+  }
+  isSetupModalOpen = false;
+
+  if (sceneRef && !hasInitializedMultiplayer) {
+    hasInitializedMultiplayer = true;
+    initMultiplayer(sceneRef);
+  } else {
+    try {
+      const mp = /** @type {any} */ (globalThis).MP;
+      if (mp && typeof mp.move === 'function' && heroDog) {
+        mp.move({
+          x: Number(heroDog.mesh.position.x.toFixed(3)),
+          y: Number(heroDog.mesh.position.y.toFixed(3)),
+          z: Number(heroDog.mesh.position.z.toFixed(3)),
+          ry: Number(heroDog.mesh.rotation.y.toFixed(3)),
+          name: myPlayerName,
+          outfit: myOutfit,
+          accessory: myAccessory
+        });
+      }
+    } catch (err) {
+      // 忽略單次同步例外
+    }
+  }
+}
+
 function appendChatLine(sender, text, isSystem = false) {
   const box = document.getElementById('chatMessages');
   if (!box) return;
@@ -150,10 +268,37 @@ function sendChatMessage(event) {
   input.blur();
 }
 
+function buildRemotePlayerGroup(p) {
+  const group = new THREE.Group();
+  const charMesh = createSanrioCharacter(
+    p.charType || 'pompom',
+    p.outfit || 'classic',
+    p.accessory || 'beret'
+  );
+  charMesh.scale.set(1.3, 1.3, 1.3);
+  group.add(charMesh);
+
+  const ringGeo = new THREE.RingGeometry(0.5, 0.66, 24);
+  ringGeo.rotateX(-Math.PI / 2);
+  const ringMat = new THREE.MeshBasicMaterial({
+    color: 0x4cc9f0,
+    side: THREE.DoubleSide,
+    transparent: true,
+    opacity: 0.75
+  });
+  const ring = new THREE.Mesh(ringGeo, ringMat);
+  ring.position.y = 0.04;
+  group.add(ring);
+  return group;
+}
+
 function initMultiplayer(targetScene) {
   try {
     const mp = /** @type {any} */ (globalThis).MP;
     const serverUrl = typeof SERVER_URL !== 'undefined' ? SERVER_URL : 'https://cfchen58.synology.me:3443';
+
+    const mainTag = document.getElementById('nameTag');
+    if (mainTag) mainTag.textContent = myPlayerName;
 
     if (!mp || typeof mp.connect !== 'function') {
       console.warn('找不到 MP 模組，請確認 mp.js 是否正常載入');
@@ -162,14 +307,11 @@ function initMultiplayer(targetScene) {
       return;
     }
 
-    const suffix = Math.floor(100 + Math.random() * 900);
-    myPlayerName = `教科布丁狗#${suffix}`;
-    const mainTag = document.getElementById('nameTag');
-    if (mainTag) mainTag.textContent = myPlayerName;
-
     mp.connect(serverUrl, {
       name: myPlayerName,
       charType: myCharType,
+      outfit: myOutfit,
+      accessory: myAccessory,
       x: 0,
       y: 0.8,
       z: 9,
@@ -198,24 +340,11 @@ function initMultiplayer(targetScene) {
 
           activeIds.add(pid);
 
+          const nextOutfit = p.outfit || 'classic';
+          const nextAccessory = p.accessory || 'beret';
+
           if (!remotePlayers[pid]) {
-            const group = new THREE.Group();
-            const charMesh = createSanrioCharacter(p.charType || 'pompom');
-            charMesh.scale.set(1.3, 1.3, 1.3);
-            group.add(charMesh);
-
-            const ringGeo = new THREE.RingGeometry(0.5, 0.66, 24);
-            ringGeo.rotateX(-Math.PI / 2);
-            const ringMat = new THREE.MeshBasicMaterial({
-              color: 0x4cc9f0,
-              side: THREE.DoubleSide,
-              transparent: true,
-              opacity: 0.75
-            });
-            const ring = new THREE.Mesh(ringGeo, ringMat);
-            ring.position.y = 0.04;
-            group.add(ring);
-
+            const group = buildRemotePlayerGroup(p);
             const initX = typeof p.x === 'number' ? p.x : 0;
             const initY = typeof p.y === 'number' ? p.y : 0.8;
             const initZ = typeof p.z === 'number' ? p.z : 9;
@@ -230,6 +359,8 @@ function initMultiplayer(targetScene) {
             remotePlayers[pid] = {
               id: pid,
               name: p.name || '樂園旅人',
+              outfit: nextOutfit,
+              accessory: nextAccessory,
               mesh: group,
               targetPos: new THREE.Vector3(initX, initY, initZ),
               targetRy: typeof p.ry === 'number' ? p.ry : 0,
@@ -240,6 +371,18 @@ function initMultiplayer(targetScene) {
 
           const rp = remotePlayers[pid];
           if (p.name) rp.name = p.name;
+          if (rp.outfit !== nextOutfit || rp.accessory !== nextAccessory) {
+            rp.outfit = nextOutfit;
+            rp.accessory = nextAccessory;
+            const oldPos = rp.mesh.position.clone();
+            const oldRotY = rp.mesh.rotation.y;
+            targetScene.remove(rp.mesh);
+            rp.mesh = buildRemotePlayerGroup(p);
+            rp.mesh.position.copy(oldPos);
+            rp.mesh.rotation.y = oldRotY;
+            targetScene.add(rp.mesh);
+          }
+
           if (typeof p.x === 'number') rp.targetPos.x = p.x;
           if (typeof p.y === 'number') rp.targetPos.y = p.y;
           if (typeof p.z === 'number') rp.targetPos.z = p.z;
@@ -457,7 +600,7 @@ function handleQuizAnswer(selectedIndex) {
 }
 
 function checkHeroStampTrigger() {
-  if (!heroDog || isQuizModalOpen) return;
+  if (!heroDog || isQuizModalOpen || isSetupModalOpen) return;
 
   let insideAnyStation = false;
 
@@ -1072,15 +1215,21 @@ function createStreetLamp(scene, x, z) {
   obstacles.push({ x, z, r: 0.5 });
 }
 
-function createSanrioCharacter(type) {
+function createSanrioCharacter(type, outfit = 'classic', accessory = 'beret') {
   const charGroup = new THREE.Group();
-  let bodyColor = 0xffe066;
-  if (type === 'cinnamoroll' || type === 'kitty' || type === 'kuromi') bodyColor = 0xffffff;
-  if (type === 'melody') bodyColor = 0xffb3c6;
-  if (type === 'keroppi') bodyColor = 0x7ae582;
-  if (type === 'badtz') bodyColor = 0x2b2d42;
+  const palette = OUTFIT_PALETTE[outfit] || OUTFIT_PALETTE.classic;
+
+  let bodyColor = palette.body;
+  if (type === 'cinnamoroll' || type === 'kitty' || type === 'kuromi') {
+    bodyColor = (type === 'pompom' || outfit !== 'classic') ? palette.body : 0xffffff;
+  }
+  if (type === 'melody' && outfit === 'classic') bodyColor = 0xffb3c6;
+  if (type === 'keroppi' && outfit === 'classic') bodyColor = 0x7ae582;
+  if (type === 'badtz' && outfit === 'classic') bodyColor = 0x2b2d42;
 
   const bodyMat = new THREE.MeshStandardMaterial({ color: bodyColor, roughness: 0.6 });
+  const trimMat = new THREE.MeshStandardMaterial({ color: palette.trim, roughness: 0.45 });
+  const scarfMat = new THREE.MeshStandardMaterial({ color: palette.scarf, roughness: 0.5 });
   const brownMat = new THREE.MeshStandardMaterial({ color: 0x5c3317, roughness: 0.5 });
   const pinkMat = new THREE.MeshStandardMaterial({ color: 0xff6b8b, roughness: 0.5 });
   const purpleMat = new THREE.MeshStandardMaterial({ color: 0x3c1642, roughness: 0.5 });
@@ -1092,6 +1241,12 @@ function createSanrioCharacter(type) {
   body.position.y = 0.45;
   body.castShadow = true;
   charGroup.add(body);
+
+  // 衣服領巾/裝飾帶
+  const collar = new THREE.Mesh(new THREE.TorusGeometry(0.28, 0.055, 10, 20), scarfMat);
+  collar.rotation.x = Math.PI / 2;
+  collar.position.y = 0.72;
+  charGroup.add(collar);
 
   const headMat = (type === 'kuromi') ? purpleMat : bodyMat;
   const head = new THREE.Mesh(new THREE.SphereGeometry(0.36, 16, 16), headMat);
@@ -1118,13 +1273,6 @@ function createSanrioCharacter(type) {
   }
 
   if (type === 'pompom') {
-    const beret = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.24, 0.08, 16), brownMat);
-    beret.position.set(0, 1.33, 0);
-    beret.castShadow = true;
-    charGroup.add(beret);
-    const beretStem = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.08, 8), brownMat);
-    beretStem.position.set(0, 1.39, 0);
-    charGroup.add(beretStem);
     for (const side of [-1, 1]) {
       const ear = new THREE.Mesh(new THREE.SphereGeometry(0.14, 12, 12), bodyMat);
       ear.scale.set(0.7, 1.7, 0.6);
@@ -1188,6 +1336,37 @@ function createSanrioCharacter(type) {
     const bow = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.12, 0.08), pinkMat);
     bow.position.set(0.25, 1.25, 0.22);
     charGroup.add(bow);
+  }
+
+  // 頭頂配件：beret / bow / crown / none
+  if (accessory === 'beret') {
+    const beret = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.24, 0.08, 16), trimMat);
+    beret.position.set(0, 1.33, 0);
+    beret.castShadow = true;
+    charGroup.add(beret);
+    const beretStem = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.08, 8), trimMat);
+    beretStem.position.set(0, 1.39, 0);
+    charGroup.add(beretStem);
+  } else if (accessory === 'bow') {
+    for (const side of [-1, 1]) {
+      const wing = new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.22, 8), pinkMat);
+      wing.position.set(side * 0.11, 1.34, 0.06);
+      wing.rotation.z = side * -1.1;
+      charGroup.add(wing);
+    }
+    const centerKnot = new THREE.Mesh(new THREE.SphereGeometry(0.06, 8, 8), yellowMat);
+    centerKnot.position.set(0, 1.34, 0.08);
+    charGroup.add(centerKnot);
+  } else if (accessory === 'crown') {
+    const baseCrown = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.18, 0.12, 12), yellowMat);
+    baseCrown.position.set(0, 1.34, 0.02);
+    charGroup.add(baseCrown);
+    for (let p = 0; p < 5; p++) {
+      const ang = (p / 5) * Math.PI * 2;
+      const spike = new THREE.Mesh(new THREE.ConeGeometry(0.04, 0.1, 6), scarfMat);
+      spike.position.set(Math.cos(ang) * 0.14, 1.44, Math.sin(ang) * 0.14 + 0.02);
+      charGroup.add(spike);
+    }
   }
 
   for (const side of [-1, 1]) {
@@ -1456,7 +1635,7 @@ function createBicycle(frameColor = 0xffbe0b) {
 
 function createHeroPompomDog(scene) {
   const heroGroup = new THREE.Group();
-  const dogMesh = createSanrioCharacter('pompom');
+  const dogMesh = createSanrioCharacter(myCharType, myOutfit, myAccessory);
   const heroScale = 1.42;
   dogMesh.scale.set(heroScale, heroScale, heroScale);
   heroGroup.add(dogMesh);
@@ -1543,6 +1722,9 @@ function spawnRoamingMover(scene, charType, isCyclist, startX = null, startZ = n
 }
 
 function buildScene(scene) {
+  sceneRef = scene;
+  initCharacterSetupUI();
+
   createSunsetSky(scene);
   createWater(scene);
 
@@ -1623,12 +1805,7 @@ function updateHeroFromKeyboard(time) {
   if (!heroDog) return;
 
   const activeTag = document.activeElement ? document.activeElement.tagName : '';
-  if (activeTag === 'INPUT' || activeTag === 'TEXTAREA') {
-    heroDog.mesh.position.y = 0.8 + Math.sin(time * 3.0) * 0.02;
-    return;
-  }
-
-  if (isQuizModalOpen) {
+  if (activeTag === 'INPUT' || activeTag === 'TEXTAREA' || isQuizModalOpen || isSetupModalOpen) {
     heroDog.mesh.position.y = 0.8 + Math.sin(time * 3.0) * 0.02;
     return;
   }
@@ -1701,7 +1878,10 @@ function updateHeroFromKeyboard(time) {
           x: Number(heroDog.mesh.position.x.toFixed(3)),
           y: Number(heroDog.mesh.position.y.toFixed(3)),
           z: Number(heroDog.mesh.position.z.toFixed(3)),
-          ry: Number(heroDog.mesh.rotation.y.toFixed(3))
+          ry: Number(heroDog.mesh.rotation.y.toFixed(3)),
+          name: myPlayerName,
+          outfit: myOutfit,
+          accessory: myAccessory
         });
       }
     }
